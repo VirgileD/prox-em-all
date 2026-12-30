@@ -72,6 +72,8 @@ docker run --rm -v "$PWD":/src -w /src --user "$(id -u):$(id -g)" -e HOME=/tmp -
   expvar counters `credentials`. `credentials.example.yaml` is checked by `main_test.go`. Hosts whose
   minted certificate fails `x509.Verify` against the CA (name constraints) are `RejectedHosts`:
   warned about at load, and named as the cause when a client handshake fails.
+- `scripts/manage-credentials.sh`: interactive (gum, yq v4) creation of the CA and editing of the
+  encrypted credentials file; installs the CA certificate on the host. Check it with shellcheck.
 - `internal/hostcache`: bounded IP → hostname map with TTL.
 - `internal/netfilter`: iptables rules in `PROX_EM_ALL_*` chains (installed idempotently, removable
   without the config; `iptables_test.go` lists them), `Dialer` setting SO_MARK, original destination

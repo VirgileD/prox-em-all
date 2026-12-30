@@ -146,6 +146,13 @@ Without a credentials file, nothing is decrypted and requests are not modified.
 
 ### Setting it up
 
+[`scripts/manage-credentials.sh`](scripts/manage-credentials.sh) does steps 1 to 3 interactively,
+and edits the credentials file later on: adding, changing and removing servers and their
+credentials, or replacing the CA. It needs [gum](https://github.com/charmbracelet/gum) and
+[yq](https://github.com/mikefarah/yq) v4, decrypts the file in memory only, and never shows the
+credential values. It also checks that the service loads the file, and offers to restart it. The
+steps below explain what it does.
+
 1. **Create a CA** for prox-em-all, limited with name constraints to the servers it intercepts, so
    that its key cannot be used to impersonate other sites:
 
@@ -157,7 +164,11 @@ Without a credentials file, nothing is decrypted and requests are not modified.
        -keyout ca.key -out ca.crt
    ```
 
-   List each server with another `;DNS:name`. Adding a server later means a new CA.
+   A name also permits its subdomains: `DNS:example.com` covers `api.example.com`. List each
+   domain with another `,permitted;DNS:name` (`permitted;DNS:a;DNS:b` would be a single, invalid
+   name). Adding a server outside these domains later means a new CA:
+   [`scripts/manage-credentials.sh`](scripts/manage-credentials.sh) does it, and edits the
+   credentials file.
 
 2. **Trust the CA** on the host, for the tools that use the system's certificates
    (`sudo cp ca.crt /usr/local/share/ca-certificates/prox-em-all.crt && sudo update-ca-certificates`
@@ -186,8 +197,13 @@ Without a credentials file, nothing is decrypted and requests are not modified.
 Do not pass a secret or a key in an `Environment=` line of the unit: unit files and
 `systemctl show` can be read by every user.
 
-Without systemd, such as with Docker, mount a directory holding the file `credentials` and set
-`CREDENTIALS_DIRECTORY` to it: the file is then not encrypted at rest.
+When the systemd service runs prox-em-all with `docker run`, systemd decrypts the file for the
+`docker` command: give it to the container with
+`-v %d:/run/credentials:ro -e CREDENTIALS_DIRECTORY=/run/credentials` (`%d` is the directory
+systemd decrypted it into).
+
+Without systemd, mount a directory holding the file `credentials` and set `CREDENTIALS_DIRECTORY`
+to it: the file is then not encrypted at rest.
 
 ### How it behaves
 
