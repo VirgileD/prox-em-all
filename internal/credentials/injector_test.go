@@ -2,6 +2,7 @@ package credentials
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -103,20 +105,66 @@ func TestSwitchingProtocols(t *testing.T) {
 	}
 }
 
+func TestServerTheCACannotSignForIsLogged(t *testing.T) {
+	server := startTestServer(t, "example.org")
+	var logs lockedBuffer
+	server.proxyLog = slog.New(slog.NewTextHandler(&logs, nil))
+	client, _ := startInterceptingProxy(t, server, true)
+
+	response, err := client.Get("https://example.com/")
+	if err == nil {
+		response.Body.Close()
+		t.Fatal("request succeeded, want it to fail as the CA cannot sign for example.com")
+	}
+	if !strings.Contains(err.Error(), "not permitted") {
+		t.Errorf("got client error %v, want a name constraints error", err)
+	}
+	// The proxy logs once its handshake with the client failed.
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(logs.String(), "the CA cannot sign certificates for this server") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := logs.String(); !strings.Contains(got, "the CA cannot sign certificates for this server") || !strings.Contains(got, "server=example.com") {
+		t.Errorf("got proxy log %q, want the reason of the failure for example.com", got)
+	}
+}
+
+// lockedBuffer is a bytes.Buffer that the proxy writes while the test reads it.
+type lockedBuffer struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.String()
+}
+
 // testServer is an HTTPS server for example.com describing the requests it gets.
 type testServer struct {
 	*httptest.Server
 	requests        atomic.Int32
 	interceptionCAs *x509.CertPool // trusted by the clients
 	credentialsYAML string
+	proxyLog        *slog.Logger // of the intercepting proxy
 }
 
-func startTestServer(t *testing.T) *testServer {
+// startTestServer starts the test server. The interception CA only signs for
+// the permittedDomains, if any.
+func startTestServer(t *testing.T, permittedDomains ...string) *testServer {
 	t.Helper()
-	caCertificate, caKey := newTestCA(t, true)
+	caCertificate, caKey := newTestCA(t, true, permittedDomains...)
 	server := &testServer{
 		interceptionCAs: x509.NewCertPool(),
 		credentialsYAML: "caCertificate: |\n" + indent(caCertificate) + "caKey: |\n" + indent(caKey) + credentialsYAML,
+		proxyLog:        slog.Default(),
 	}
 	server.interceptionCAs.AppendCertsFromPEM([]byte(caCertificate))
 	server.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +255,7 @@ func startInterceptingProxyAddress(t *testing.T, server *testServer, trustServer
 					return
 				}
 				defer upstream.Close()
-				injector.Intercept(slog.Default(), client, hello, upstream, upstream, 443)
+				injector.Intercept(server.proxyLog, client, hello, upstream, upstream, 443)
 			}()
 		}
 	}()

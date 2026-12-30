@@ -67,8 +67,29 @@ servers:
 	}
 }
 
-// newTestCA returns a PEM certificate, a CA one when isCA is set, and its PEM key.
-func newTestCA(t *testing.T, isCA bool) (certificatePEM, keyPEM string) {
+func TestRejectedHosts(t *testing.T) {
+	caCertificate, caKey := newTestCA(t, true, "example.org")
+	injector, err := Parse([]byte("caCertificate: |\n" + indent(caCertificate) + "caKey: |\n" + indent(caKey) + `
+servers:
+  - { host: example.org, replacements: [{header: a, placeholder: b, value: c}] }
+  - { host: api.example.org, replacements: [{header: a, placeholder: b, value: c}] }
+  - { host: api.example.com, replacements: [{header: a, placeholder: b, value: c}] }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rejected := injector.RejectedHosts()
+	if len(rejected) != 1 || rejected["api.example.com"] == nil {
+		t.Fatalf("got rejected hosts %v, want only api.example.com", rejected)
+	}
+	if reason := rejected["api.example.com"].Error(); !strings.Contains(reason, "not permitted") {
+		t.Errorf("got reason %q, want it to say the name is not permitted", reason)
+	}
+}
+
+// newTestCA returns a PEM certificate, a CA one when isCA is set, and its PEM
+// key. A CA only signs for the permittedDomains, if any.
+func newTestCA(t *testing.T, isCA bool, permittedDomains ...string) (certificatePEM, keyPEM string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -82,6 +103,7 @@ func newTestCA(t *testing.T, isCA bool) (certificatePEM, keyPEM string) {
 		IsCA:                  isCA,
 		BasicConstraintsValid: true,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		PermittedDNSDomains:   permittedDomains,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {

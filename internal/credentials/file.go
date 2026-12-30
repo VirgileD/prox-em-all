@@ -65,6 +65,12 @@ func Load(path string) (*Injector, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	for _, host := range injector.Hosts() {
+		if reason, rejected := injector.RejectedHosts()[host]; rejected {
+			slog.Warn("clients will reject the certificates made for this server: its connections will fail, create a CA that can sign for it",
+				"server", host, "reason", reason)
+		}
+	}
 	return injector, nil
 }
 

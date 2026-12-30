@@ -36,6 +36,10 @@ type Injector struct {
 	servers      map[string]Server // by "host:port"
 	ports        []uint16
 	certificates *certificateMaker
+
+	// rejectedHosts are the hosts whose certificates the clients reject, with
+	// the reason, such as the CA's name constraints not permitting them.
+	rejectedHosts map[string]error
 }
 
 func newInjector(ca tls.Certificate, servers map[string]Server) (*Injector, error) {
@@ -50,6 +54,12 @@ func newInjector(ca tls.Certificate, servers map[string]Server) (*Injector, erro
 		}
 	}
 	slices.Sort(injector.ports)
+	injector.rejectedHosts = make(map[string]error)
+	for _, host := range injector.Hosts() {
+		if err := certificates.verify(host); err != nil {
+			injector.rejectedHosts[host] = err
+		}
+	}
 	return injector, nil
 }
 
@@ -70,6 +80,12 @@ func (i *Injector) Hosts() []string {
 	}
 	slices.Sort(hosts)
 	return slices.Compact(hosts)
+}
+
+// RejectedHosts returns the hosts whose certificates the clients reject, with
+// the reason: their connections fail.
+func (i *Injector) RejectedHosts() map[string]error {
+	return i.rejectedHosts
 }
 
 // Intercepts reports whether the connections to serverName on port are intercepted.
@@ -110,6 +126,12 @@ func (i *Injector) Intercept(log *slog.Logger, client net.Conn, hello ClientHell
 		NextProtos: []string{"http/1.1"},
 	})
 	if err := handshake(clientTLS); err != nil {
+		if reason, rejected := i.rejectedHosts[server.Host]; rejected {
+			log.Warn("TLS handshake with the client failed: the CA cannot sign certificates for this server, see its name constraints",
+				"server", server.Host, "error", err, "reason", reason)
+			stats.Add("failed", 1)
+			return
+		}
 		log.Warn("TLS handshake with the client failed, does it trust the CA?", "error", err)
 		stats.Add("failed", 1)
 		return

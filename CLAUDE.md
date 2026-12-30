@@ -69,7 +69,9 @@ docker run --rm -v "$PWD":/src -w /src --user "$(id -u):$(id -g)" -e HOME=/tmp -
   exists (systemd `LoadCredentialEncrypted=`). Reads the SNI from the ClientHello (`ReadClientHello`,
   bytes replayed), verifies the server's certificate, presents one minted from the CA in the file,
   then forwards HTTP/1.1 requests one at a time, replacing placeholders in configured headers only.
-  expvar counters `credentials`. `credentials.example.yaml` is checked by `main_test.go`.
+  expvar counters `credentials`. `credentials.example.yaml` is checked by `main_test.go`. Hosts whose
+  minted certificate fails `x509.Verify` against the CA (name constraints) are `RejectedHosts`:
+  warned about at load, and named as the cause when a client handshake fails.
 - `internal/hostcache`: bounded IP → hostname map with TTL.
 - `internal/netfilter`: iptables rules in `PROX_EM_ALL_*` chains (installed idempotently, removable
   without the config; `iptables_test.go` lists them), `Dialer` setting SO_MARK, original destination

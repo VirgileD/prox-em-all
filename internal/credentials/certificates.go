@@ -79,3 +79,16 @@ func (m *certificateMaker) make(host string) (*tls.Certificate, error) {
 	}
 	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: m.key, Leaf: leaf}, nil
 }
+
+// verify checks that clients trusting the CA accept the certificate made for
+// host, as they do: the CA's name constraints may not permit it.
+func (m *certificateMaker) verify(host string) error {
+	certificate, err := m.certificate(host)
+	if err != nil {
+		return err
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(m.ca.Leaf)
+	_, err = certificate.Leaf.Verify(x509.VerifyOptions{DNSName: host, Roots: roots})
+	return err
+}

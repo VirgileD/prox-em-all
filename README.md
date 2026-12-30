@@ -195,6 +195,8 @@ Without systemd, such as with Docker, mount a directory holding the file `creden
   server name of its TLS handshake (SNI) is a configured `host`. The server name is read from the
   first bytes the client sends, which are then forwarded unchanged to other servers: they are never
   decrypted. A client that sends nothing first, on such a port, waits up to 5 seconds.
+- A configured server outside the CA's name constraints is reported at start: its clients reject
+  the certificates prox-em-all presents, and each failed connection is logged with that reason.
 - The connection to the server goes through the matching [rule](#rules), as any other, and the
   server's certificate is checked against the system's CAs before any request is sent.
 - Placeholders are only replaced in the configured headers of the configured server. A placeholder
